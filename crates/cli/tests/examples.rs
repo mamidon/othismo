@@ -16,7 +16,11 @@ fn example(rel: &str) -> PathBuf {
         // A module's own source, not its generated bindings.
         let generated = ts.to_string_lossy().ends_with(".oth.ts");
         if ts.extension().is_some_and(|e| e == "ts") && !generated {
-            assert!(ts.with_extension("wasm").exists(), "{} is not compiled; run `task test`", ts.display());
+            let src = std::fs::read_to_string(&ts).unwrap_or_default();
+            // AssemblyScript modules compile to wasm; JS/TS guests run as scripts.
+            if src.contains("from \"othismo\"") || src.contains("from 'othismo'") {
+                assert!(ts.with_extension("wasm").exists(), "{} is not compiled; run `task test`", ts.display());
+            }
         }
     }
     path
@@ -35,6 +39,10 @@ fn bindings_are_up_to_date() {
     for dir in [in_dirs("sdk/objects", ""), in_dirs("examples", "scripts")].concat() {
         for source in std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()) {
             if source.extension().is_none_or(|e| e != "oth") {
+                continue;
+            }
+            // JS/TS guests have no Wasm module and no AssemblyScript bindings.
+            if !source.with_extension("wasm").exists() {
                 continue;
             }
             let want = othismo::bindings_for(&source, "othismo").unwrap();
@@ -63,7 +71,7 @@ fn hello_world_echoes_lines_through_the_binary() {
 
 #[test]
 fn hello_world_with_checks_off() {
-    let out = run_image(&example("hello/hello.oth"), "a\nb\n", Options { no_checks: true }).unwrap();
+    let out = run_image(&example("hello/hello.oth"), "a\nb\n", Options { no_checks: true, ..Default::default() }).unwrap();
     assert_eq!(out, "a\nb\n");
 }
 

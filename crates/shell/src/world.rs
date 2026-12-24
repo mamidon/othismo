@@ -124,7 +124,7 @@ impl World {
 
     pub fn class(&self, i: usize) -> Class {
         match self.snapshot.instances[i].kind {
-            Kind::Wasm { .. } => Class::Wasm,
+            Kind::Wasm { .. } | Kind::Script { .. } => Class::Wasm,
             Kind::Image { .. } => Class::Image,
             Kind::Console | Kind::Tcp | Kind::Files => Class::Host,
             Kind::Packed { .. } | Kind::MemoryConsole | Kind::MemoryListener => Class::Memory,

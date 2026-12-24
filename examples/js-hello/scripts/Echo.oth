@@ -1,0 +1,6 @@
+## Echoes every line typed on the console back to it.
+export object Echo {
+  needs {
+    /  watch -> text/plain*, write text/plain
+  } at /dev/cons
+}

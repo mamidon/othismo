@@ -1,8 +1,10 @@
 # Objects
 
-An object is a WebAssembly module running in a sandbox. The only thing it can
-reach is its namespace: the paths it has been given. Whatever it does, it does
-by answering requests and making them.
+An object is a sandboxed module: a WebAssembly module, or a JavaScript or
+TypeScript ES module. The only thing it can reach is its namespace: the paths
+it has been given. Whatever it does, it does by answering requests and making
+them. JS/TS guests import those paths as modules; see
+[JavaScript and TypeScript guests](js-ts-guests.md).
 
 ## What an object is
 

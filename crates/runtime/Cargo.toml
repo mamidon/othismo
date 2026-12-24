@@ -10,3 +10,5 @@ image.workspace = true
 format.workspace = true
 anyhow.workspace = true
 wasmtime.workspace = true
+guest.workspace = true
+rquickjs = { version = "0.15.0", features = ["loader"] }

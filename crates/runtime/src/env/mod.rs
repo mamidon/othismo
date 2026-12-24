@@ -101,7 +101,7 @@ impl EnvObject {
     pub fn new(inst: &Instance, pack: &Pack) -> Result<Option<EnvObject>> {
         let dir = pack.dir.join(&inst.dir);
         Ok(Some(match &inst.kind {
-            Kind::Wasm { .. } | Kind::Image { .. } => return Ok(None),
+            Kind::Wasm { .. } | Kind::Script { .. } | Kind::Image { .. } => return Ok(None),
             Kind::Console => EnvObject::Console(Console::default()),
             Kind::MemoryConsole => EnvObject::MemoryConsole(MemoryConsole::default()),
             Kind::Tcp => EnvObject::Tcp(Tcp::bind(&config(inst)?)?),

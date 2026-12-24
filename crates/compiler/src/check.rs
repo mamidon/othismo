@@ -65,6 +65,9 @@ enum TypeRef {
     /// A module's object: the interface the module itself carries, and the
     /// module, relative to the root's directory.
     Wasm { object: Object, module: String },
+    /// A JS/TS guest: the header beside it, the entry source, and the
+    /// imports `--check` holds to the instance's mounts.
+    Script { object: Object, module: String, imports: Vec<String> },
     /// An image, by the unit it is.
     Image(usize),
 }
@@ -488,6 +491,11 @@ impl Builder<'_> {
             let o = o.clone();
             let module = if origin.extension().is_some_and(|e| e == "wasm") { origin.clone() } else { origin.with_extension("wasm") };
             if self.loader.read(&module).is_err() {
+                if origin.extension().is_some_and(|e| e == "oth")
+                    && guest::script_exists(&origin, &|p| self.loader.read(p))
+                {
+                    return self.script_type(&o, &origin);
+                }
                 bail!("cannot read {} (did you compile {}.ts?)", module.display(), o.name);
             }
             let header = self.loader.header(&module)?;
@@ -645,7 +653,7 @@ impl Builder<'_> {
         for node in &self.nodes {
             let o = match &node.ty {
                 TypeRef::Builtin(name) => builtin(name).expect("only the runtime's are Builtin"),
-                TypeRef::Wasm { object, .. } => object.clone(),
+                TypeRef::Wasm { object, .. } | TypeRef::Script { object, .. } => object.clone(),
                 TypeRef::Image(u) => Object {
                     name: format!("image {}", node.name),
                     doc: String::new(),
@@ -717,6 +725,8 @@ impl Builder<'_> {
             node.config = Some(arg.clone());
         }
 
+        self.check_script_imports()?;
+
         let instances = self
             .nodes
             .into_iter()
@@ -728,6 +738,7 @@ impl Builder<'_> {
                         builtin_kind(&b, &includes)?
                     }
                     TypeRef::Wasm { object, module, .. } => Kind::Wasm { type_name: object.name, module },
+                    TypeRef::Script { object, module, .. } => Kind::Script { type_name: object.name, module },
                     TypeRef::Image(_) => Kind::Image { exports: node.exports },
                 };
                 let dir = self.units[node.unit].rel.to_string_lossy().into_owned();
@@ -735,6 +746,61 @@ impl Builder<'_> {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Program { messages: self.messages, interfaces, slots: self.slots, instances, view: self.view, startup, sources: vec![] })
+    }
+
+    /// A JS/TS guest: header from the `.oth`, sources stripped and imports collected.
+    fn script_type(&mut self, o: &Object, origin: &Path) -> Result<TypeRef> {
+        let header = self.loader.header(origin)?;
+        iface::for_module(&header, &o.name).with_context(|| format!("{} has the wrong header", origin.display()))?;
+        let object = header.object(&o.name).cloned().expect("for_module found it");
+        if !object.same_shape(o) {
+            bail!("{} is stale: the header isn't {}'s", origin.display(), o.name);
+        }
+        let prepared = guest::prepare(origin, &|p| self.loader.read(p))?;
+        let entry = origin.parent().unwrap_or(Path::new(".")).join(&prepared.entry);
+        let rel = entry.strip_prefix(&self.dir).unwrap_or(&entry).to_string_lossy().into_owned();
+        if let Some(prev) = self.modules.insert(object.name.clone(), rel.clone())
+            && prev != rel
+        {
+            bail!("`{}` would come from both {prev} and {rel}; an image can't use two modules of one name", object.name);
+        }
+        let formats = self.loader.formats.clone();
+        for f in formats.iter() {
+            let schemas = self.loader.schemas(f, origin)?;
+            let ty = f.content_type().to_string();
+            let from = self.message_from.entry(ty.clone()).or_default();
+            f.merge(self.messages.entry(ty).or_default(), from, &schemas, &object.name)?;
+        }
+        let imports = prepared.imports.into_iter().map(|i| i.specifier).collect();
+        Ok(TypeRef::Script { object, module: rel, imports })
+    }
+
+    /// Each script may import only relative files of its own and paths in
+    /// its instance's view. Bare specifiers (`fs`, `othismo`, …) are refused.
+    fn check_script_imports(&self) -> Result<()> {
+        for node in &self.nodes {
+            let TypeRef::Script { imports, .. } = &node.ty else { continue };
+            for spec in imports {
+                if spec.starts_with("./") || spec.starts_with("../") {
+                    continue;
+                }
+                if !spec.starts_with('/') {
+                    bail!(
+                        "instance `{}` imports `{spec}`, which is not a mounted path; script objects may import only relative files and paths in their view",
+                        node.name
+                    );
+                }
+                let path = PathName::parse(spec).map_err(|_| anyhow!("instance `{}` imports invalid path `{spec}`", node.name))?;
+                let mounted = node.mounts.iter().any(|m| mount_covers(m.at.as_str(), path.as_str()));
+                if !mounted {
+                    bail!(
+                        "instance `{}` imports `{spec}`, which is not mounted in its view",
+                        node.name
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// `mounts`, the view of the instance `name`, against what `obj` needs
@@ -815,6 +881,14 @@ fn push_mount(mounts: &mut Vec<MountDecl>, decl: MountDecl, pos: Pos, whose: &st
     }
     mounts.push(decl);
     Ok(())
+}
+
+/// Whether mount point `at` covers import path `path` on a segment boundary.
+fn mount_covers(at: &str, path: &str) -> bool {
+    if at == "/" {
+        return path.starts_with('/');
+    }
+    path == at || path.starts_with(&format!("{at}/"))
 }
 
 /// A startup request of `path` in instance `name`'s served tree, against

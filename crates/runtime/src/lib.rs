@@ -3,6 +3,7 @@
 //! them through the namespace. It runs a [`image::pack::Pack`] and reads
 //! no `.oth` files and no payloads.
 
+pub mod engine;
 pub mod env;
 pub mod operator;
 pub mod render;

@@ -47,10 +47,30 @@ impl Io {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct Options {
     /// Don't hold objects to their interfaces.
     pub no_checks: bool,
+    /// Heap cap for each JS/TS guest, in bytes. 0 means the default (16 MiB).
+    pub memory_limit: usize,
+    /// Wall time allowed for one JS/TS guest turn. Zero means the default (5s).
+    pub turn_timeout: std::time::Duration,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { no_checks: false, memory_limit: 0, turn_timeout: std::time::Duration::ZERO }
+    }
+}
+
+impl Options {
+    pub(crate) fn memory_limit(&self) -> usize {
+        if self.memory_limit == 0 { 16 * 1024 * 1024 } else { self.memory_limit }
+    }
+
+    pub(crate) fn turn_timeout(&self) -> std::time::Duration {
+        if self.turn_timeout.is_zero() { std::time::Duration::from_secs(5) } else { self.turn_timeout }
+    }
 }
 
 /// Every host function a module may import.
@@ -79,7 +99,7 @@ pub struct Answered {
 
 /// Who made a request, and so where its replies go.
 #[derive(Debug, Clone)]
-enum Requester {
+pub(crate) enum Requester {
     /// A startup request, described for warnings. Replies are dropped.
     Image(String),
     /// A request made with [`Runtime::ask`]. Replies are kept for it.
@@ -88,7 +108,7 @@ enum Requester {
     /// [`crate::operator`]): with the operator flag from an image only.
     Operator { id: u64, operator: bool },
     /// Ticket 0 means no answer is wanted.
-    Wasm { inst: usize, ticket: u32 },
+    Guest { inst: usize, ticket: u32 },
 }
 
 impl Requester {
@@ -96,7 +116,7 @@ impl Requester {
     /// does, and a request it forwards keeps its first sender's flag.
     fn is_operator(&self) -> bool {
         match self {
-            Requester::Wasm { .. } => false,
+            Requester::Guest { .. } => false,
             Requester::Operator { operator, .. } => *operator,
             Requester::Image(_) | Requester::Asked => true,
         }
@@ -130,7 +150,7 @@ enum Delivery {
 
 /// The state host functions work on. Shared between the runtime and every
 /// Wasm store, and only ever borrowed briefly, never across a call into Wasm.
-struct Shared {
+pub(crate) struct Shared {
     names: Vec<String>,
     ns: Namespace,
     /// Each instance's interface.
@@ -144,7 +164,7 @@ struct Shared {
     next_req: Vec<u32>,
     /// `(caller, ticket) -> (server, req)`, for cancelling.
     calls: HashMap<(usize, u32), (usize, u32)>,
-    next_ticket: Vec<u32>,
+    pub(crate) next_ticket: Vec<u32>,
     /// The local operator's requests: `id -> (server, req)`, for cancelling.
     operated: HashMap<u64, (usize, u32)>,
     /// Where the operator's answers go, when there is an operator.
@@ -155,7 +175,7 @@ impl Shared {
     /// Where `path` in `inst`'s view leads, for a request `inst` makes:
     /// nowhere if a read-only mount is in the way of an unsafe verb, or if
     /// the request isn't one of `inst`'s needs.
-    fn resolve(&self, inst: usize, path: &str, verb: Verb) -> Result<Resolved, Status> {
+    pub(crate) fn resolve(&self, inst: usize, path: &str, verb: Verb) -> Result<Resolved, Status> {
         let path = PathName::parse(path)?;
         let r = self.ns.resolve(inst, &path)?;
         if r.read_only && !verb.is_safe() {
@@ -171,7 +191,7 @@ impl Shared {
 
     /// Makes a request of wherever `to` resolved; failures to resolve, and
     /// requests the server's interface doesn't take, are answered straight away.
-    fn request(&mut self, caller: Requester, to: Result<Resolved, Status>, verb: Verb, body: Option<Payload>) {
+    pub(crate) fn request(&mut self, caller: Requester, to: Result<Resolved, Status>, verb: Verb, body: Option<Payload>) {
         let r = match to {
             Ok(r) => r,
             Err(status) => return self.answer(&caller, status, None, String::new(), true),
@@ -194,7 +214,7 @@ impl Shared {
         self.next_req[r.instance] += 1;
         let req = self.next_req[r.instance];
         match caller {
-            Requester::Wasm { inst, ticket } if ticket != 0 => {
+            Requester::Guest { inst, ticket } if ticket != 0 => {
                 self.calls.insert((inst, ticket), (r.instance, req));
             }
             Requester::Operator { id, .. } => {
@@ -223,8 +243,8 @@ impl Shared {
                     notify(Notice::Answer { id, answer: Answered { status, body, detail, done } });
                 }
             }
-            Requester::Wasm { ticket: 0, .. } => {}
-            Requester::Wasm { inst, ticket } => {
+            Requester::Guest { ticket: 0, .. } => {}
+            Requester::Guest { inst, ticket } => {
                 if done {
                     self.calls.remove(&(inst, ticket));
                 }
@@ -235,7 +255,7 @@ impl Shared {
 
     /// `server` replies to its request `req`. An error is always the last
     /// reply, and may carry a description but no payload.
-    fn reply(&mut self, server: usize, req: u32, status: Status, body: Option<Payload>, detail: String, done: bool) -> Result<()> {
+    pub(crate) fn reply(&mut self, server: usize, req: u32, status: Status, body: Option<Payload>, detail: String, done: bool) -> Result<()> {
         let Some(p) = self.requests.get(&(server, req)) else {
             bail!("instance `{}` replied to unknown request {req}", self.names[server]);
         };
@@ -257,7 +277,7 @@ impl Shared {
     }
 
     /// `server` hands its request `req` to `path` in its own view.
-    fn forward(&mut self, server: usize, req: u32, path: &str) -> Result<()> {
+    pub(crate) fn forward(&mut self, server: usize, req: u32, path: &str) -> Result<()> {
         let Some(p) = self.requests.remove(&(server, req)) else {
             bail!("instance `{}` forwarded unknown request {req}", self.names[server]);
         };
@@ -284,7 +304,7 @@ impl Shared {
     }
 
     /// `caller` gives up on the call it was given `ticket` for.
-    fn cancel(&mut self, caller: usize, ticket: u32) {
+    pub(crate) fn cancel(&mut self, caller: usize, ticket: u32) {
         let Some((server, req)) = self.calls.remove(&(caller, ticket)) else { return };
         if let Some(p) = self.requests.get_mut(&(server, req)) {
             p.cancelled = true;
@@ -321,6 +341,7 @@ impl WasmObject {
 
 enum Object {
     Wasm(Box<WasmObject>),
+    Script(Box<dyn crate::engine::Guest>),
     Env(EnvObject),
     /// An instance of an image, which serves only through what it exports:
     /// a request that lands on it found nothing there.
@@ -393,6 +414,24 @@ impl<'p> Runtime<'p> {
                     let module = pack.blob(&pack.modules[type_name]);
                     Object::Wasm(Box::new(instantiate(&engine, &linker, &inst.name, type_name, module, state)?))
                 }
+                Kind::Script { type_name, .. } => {
+                    let bytes = pack.blob(&pack.modules[type_name]);
+                    let module = guest::ScriptModule::decode(bytes)
+                        .with_context(|| format!("instance `{}`: script module {type_name}", inst.name))?;
+                    let mounts = crate::engine::mount_set(inst.mounts.iter().map(|m| m.at.as_str()));
+                    let host = crate::engine::Host { me: i, shared: shared.clone() };
+                    let limits = crate::engine::Limits { memory_limit: options.memory_limit(), turn_timeout: options.turn_timeout() };
+                    let guest = crate::engine::Engine::instantiate(
+                        &crate::engine::QuickJsEngine,
+                        &inst.name,
+                        module,
+                        mounts,
+                        host,
+                        limits,
+                    )
+                        .with_context(|| format!("instance `{}`", inst.name))?;
+                    Object::Script(guest)
+                }
                 Kind::Image { .. } => Object::Image,
                 kind => Object::Env(
                     EnvObject::new(inst, pack)?
@@ -434,8 +473,12 @@ impl<'p> Runtime<'p> {
         // Then every module's start(), each instance after everything it
         // mounts, and an image's after everything it exports.
         for &i in &self.program.start_order() {
-            if let Object::Wasm(obj) = &mut self.objects[i] {
-                obj.start.call(&mut obj.store, ()).map_err(|e| self.failed(i, "starting", e))?;
+            match &mut self.objects[i] {
+                Object::Wasm(obj) => {
+                    obj.start.call(&mut obj.store, ()).map_err(|e| self.failed(i, "starting", e))?;
+                }
+                Object::Script(obj) => obj.start()?,
+                _ => {}
             }
         }
         self.drain()
@@ -625,12 +668,19 @@ impl<'p> Runtime<'p> {
                         let res = obj.fill_inbox(&bytes).and_then(|_| Ok(obj.serve.call(&mut obj.store, args)?));
                         res.map_err(|e| self.failed(to, &doing, e))?;
                     }
+                    Object::Script(obj) => {
+                        obj.serve(crate::engine::Serve { req, verb, operator, path: path.as_str(), body: body.as_ref() })?;
+                    }
                 }
             }
             Delivery::Answer { to, ticket, status, body, detail, done } => {
-                let Object::Wasm(obj) = &mut self.objects[to] else { unreachable!("only Wasm objects make calls") };
+                match &mut self.objects[to] {
+                    Object::Script(obj) => {
+                        obj.answer(ticket, crate::engine::Answer { status: &status, body: body.as_ref(), detail: &detail, done })?;
+                    }
+                    Object::Wasm(obj) => {
                 // An error's code and description take the place of a payload's type and bytes.
-                let (ty, body) = match body {
+                let (ty, body): (String, Vec<u8>) = match body {
                     _ if !status.is_ok() => (status.code.into_owned(), detail.into_bytes()),
                     Some(b) => (b.content_type.into(), b.bytes),
                     None => (String::new(), vec![]),
@@ -640,6 +690,10 @@ impl<'p> Runtime<'p> {
                 let args = (ticket as i32, status.errno, ty.len() as i32, body.len() as i32, done as i32);
                 let res = obj.fill_inbox(&bytes).and_then(|_| Ok(obj.answer.call(&mut obj.store, args)?));
                 res.map_err(|e| self.failed(to, "handling an answer", e))?;
+                    }
+                    _ => unreachable!("only guest objects make calls"),
+                }
+                return Ok(());
             }
             Delivery::Cancel { to, req } => match &mut self.objects[to] {
                 Object::Image => {}
@@ -647,6 +701,7 @@ impl<'p> Runtime<'p> {
                     let replies = e.cancel(req);
                     self.send_replies(to, replies)?;
                 }
+                Object::Script(obj) => obj.cancel(req)?,
                 // Without rt_cancel, its replies are dropped until it ends the request on its own.
                 Object::Wasm(obj) => {
                     if let Some(f) = obj.cancel.clone() {
@@ -780,7 +835,7 @@ fn host_linker(engine: &Engine) -> Result<Linker<HostState>> {
                 None => Err(Status::INVALID),
                 Some(p) => shared.resolve(me, &p, verb),
             };
-            shared.request(Requester::Wasm { inst: me, ticket }, to, verb, body);
+            shared.request(Requester::Guest { inst: me, ticket }, to, verb, body);
             HostResult::Ok(ticket as i32)
         },
     )?;

@@ -9,6 +9,7 @@ protocol.workspace = true
 syntax.workspace = true
 format.workspace = true
 image.workspace = true
+guest.workspace = true
 anyhow.workspace = true
 bson.workspace = true
 serde.workspace = true
