@@ -41,6 +41,10 @@ fn bindings_are_up_to_date() {
             if source.extension().is_none_or(|e| e != "oth") {
                 continue;
             }
+            // JS/TS guests have no Wasm module and no AssemblyScript bindings.
+            if !source.with_extension("wasm").exists() {
+                continue;
+            }
             let want = othismo::bindings_for(&source, "othismo").unwrap();
             seen += 1;
             let committed = std::fs::read_to_string(format!("{}.ts", source.display())).ok();
