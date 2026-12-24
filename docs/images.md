@@ -313,9 +313,10 @@ for live edits during development, use `Files`.
 - **The manifest**: the checked image, with every instance (those of
   imported images included, by their full names), every view, the startup
   requests in the order they are made, the slots and the root's needs.
-- **The modules**: one compiled `.wasm` per module the image uses. Compiled
-  Wasm is the only code a built image runs; `build` takes finished `.wasm`
-  files and never runs the AssemblyScript compiler.
+- **The modules**: one compiled `.wasm` per Wasm module the image uses, or
+  one packed script module per JS/TS object. `build` takes finished `.wasm`
+  files and never runs the AssemblyScript compiler. For a JS/TS object it
+  strips TypeScript and stores the resulting JavaScript.
 - **Each module's header and schemas**, already resolved. The schemas are
   kept as their format wrote them, for documentation and for encoding the
   slots' values; the runtime never reads them.

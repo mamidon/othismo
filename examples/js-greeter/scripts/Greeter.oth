@@ -1,0 +1,13 @@
+## Greets every name typed on the console, and has /shouter shout it.
+export object Greeter {
+  needs {
+    /  watch -> text/plain*, write text/plain
+  } at /dev/cons
+  needs {
+    /  write text/plain
+  } at /shouter
+
+  serves {
+    /greeting  write text/plain
+  }
+}

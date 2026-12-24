@@ -18,6 +18,7 @@ runtime = { path = "crates/runtime" }
 compiler = { path = "crates/compiler" }
 codegen = { path = "crates/codegen" }
 shell = { path = "crates/shell" }
+guest = { path = "crates/guest" }
 anyhow = "1.0.104"
 bson = { version = "3.1.0", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }

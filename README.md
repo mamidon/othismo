@@ -71,6 +71,7 @@ export /http/hosts at /hosts
 Or read about the pieces on their own:
 
 - [Objects](docs/objects.md): the sandboxed modules, and the interfaces you read instead of their code.
+- [JavaScript and TypeScript guests](docs/js-ts-guests.md): the script guest path, beside Wasm.
 - [The protocol](docs/protocol.md): how objects reach each other, in three layers.
 - [Namespaces](docs/namespace.md): how objects in an image find each other, and what they're given.
 - [Building images](docs/images.md): the `.oth` language images are written in.

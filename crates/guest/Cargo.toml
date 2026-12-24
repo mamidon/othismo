@@ -1,0 +1,17 @@
+[package]
+name = "guest"
+description = "Prepare JS/TS guest modules: strip TypeScript, extract imports, pack script blobs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bson.workspace = true
+serde.workspace = true
+oxc_allocator = "0.164.0"
+oxc_parser = "0.164.0"
+oxc_span = "0.164.0"
+oxc_ast = "0.164.0"
+oxc_semantic = "0.164.0"
+oxc_transformer = "0.164.0"
+oxc_codegen = "0.164.0"

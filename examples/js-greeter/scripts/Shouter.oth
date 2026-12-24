@@ -1,0 +1,10 @@
+## Writes each line it is given, in capitals.
+export object Shouter {
+  needs {
+    /  write text/plain
+  } at /dev/cons
+
+  serves {
+    /  write text/plain
+  }
+}

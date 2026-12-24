@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// The magic number: `RTIMAGE`, then the format version.
-pub const MAGIC: &[u8; 8] = b"RTIMAGE\x08";
+pub const MAGIC: &[u8; 8] = b"RTIMAGE\x09";
 
 /// The format version, bumped whenever the manifest's layout changes. An
 /// image built in another format is refused, with a request to rebuild it.
@@ -103,7 +103,12 @@ impl Pack {
     pub fn unpack(&self, out: &Path) -> Result<()> {
         let mut files: Vec<(PathBuf, &str)> = vec![];
         for (type_name, hash) in &self.modules {
-            files.push((Path::new("modules").join(format!("{type_name}.wasm")), hash));
+            let ext = if self.program.instances.iter().any(|i| matches!(&i.kind, Kind::Script { type_name: t, .. } if t == type_name)) {
+                "jsmod"
+            } else {
+                "wasm"
+            };
+            files.push((Path::new("modules").join(format!("{type_name}.{ext}")), hash));
         }
         for (rel, hash) in &self.sources {
             files.push((Path::new("sources").join(rel), hash));
@@ -277,7 +282,7 @@ pub fn unseal(bytes: &[u8], dir: PathBuf) -> Result<Pack> {
     }
     for inst in &pack.program.instances {
         match &inst.kind {
-            Kind::Wasm { type_name, .. } if !pack.modules.contains_key(type_name) => {
+            Kind::Wasm { type_name, .. } | Kind::Script { type_name, .. } if !pack.modules.contains_key(type_name) => {
                 bail!("instance `{}`: module {type_name} is missing", inst.name)
             }
             Kind::Packed { .. } if !pack.trees.contains_key(&inst.name) => {

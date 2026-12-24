@@ -1,0 +1,11 @@
+# Echoes every line typed on stdin. Echo can see exactly one thing: the
+# console, at /dev/cons.
+
+import { Echo } from "./scripts/Echo.oth"
+import { Console } from env
+
+needs Console at /dev/cons
+
+instance echo of Echo {
+  bind /dev/cons
+}

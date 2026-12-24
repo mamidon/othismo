@@ -439,7 +439,7 @@ fn only_the_image_makes_operator_requests() {
     let objects = [("a", &a, "mount /b from b  mount /out from cons"), ("b", &b, "mount /out from cons")];
     let f = fixture_with("operator", &objects, "mount /b from b  write /b/y \"ping\"", &[("A", a_header), ("B", b_header)]);
     assert_eq!(run(&f).unwrap(), "b served\nforbidden\n", "b serves the image's write, never a's");
-    let off = run_image(&f.image(), "", Options { no_checks: true }).unwrap();
+    let off = run_image(&f.image(), "", Options { no_checks: true, ..Default::default() }).unwrap();
     assert_eq!(off, "b served\nforbidden\n", "the rule holds with checks off, as read-only mounts do");
 }
 
@@ -688,7 +688,7 @@ fn requests_must_be_among_the_senders_needs() {
     // The refusals are answered at once; b's answers take a round trip. The
     // runtime doesn't look at payloads, so the BSON one reaches b too.
     assert_eq!(run(&f).unwrap(), "not_found\nnot_supported\nb served\nb served\nb served\n");
-    let off = run_image(&f.image(), "", Options { no_checks: true }).unwrap();
+    let off = run_image(&f.image(), "", Options { no_checks: true, ..Default::default() }).unwrap();
     assert_eq!(off, "b served\nb served\nb served\nb served\nb served\n", "with checks off, everything reaches b");
 }
 

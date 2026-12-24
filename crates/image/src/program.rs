@@ -264,6 +264,9 @@ pub enum Kind {
     /// A module: its object's name, and where the module is, relative to
     /// the root image's directory.
     Wasm { type_name: String, module: String },
+    /// A JS/TS guest: its object's name, and where the entry source is,
+    /// relative to the root image's directory.
+    Script { type_name: String, module: String },
     Console,
     /// Listens on the address its config gives.
     Tcp,

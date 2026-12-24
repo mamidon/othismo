@@ -55,18 +55,40 @@ pub fn build(path: &Path, formats: Formats, options: BuildOptions) -> Result<Pac
 
     let mut sources = pack.program.sources.clone();
     for inst in pack.program.instances.clone() {
-        let Kind::Wasm { type_name, module } = &inst.kind else { continue };
-        if pack.modules.contains_key(type_name) {
-            continue;
+        match &inst.kind {
+            Kind::Wasm { type_name, module } => {
+                if pack.modules.contains_key(type_name) {
+                    continue;
+                }
+                let module = dir.join(module);
+                let bytes = std::fs::read(&module).with_context(|| {
+                    format!("instance `{}`: cannot read {} (did you compile {type_name}.ts?)", inst.name, module.display())
+                })?;
+                let hash = pack.add(bytes);
+                pack.modules.insert(type_name.clone(), hash);
+                sources.push(module.with_extension("oth"));
+                sources.push(module.with_extension("ts"));
+            }
+            Kind::Script { type_name, module } => {
+                if pack.modules.contains_key(type_name) {
+                    continue;
+                }
+                let entry = dir.join(module);
+                let header = entry.with_extension("oth");
+                let prepared = guest::prepare(&header, &|p| std::fs::read(p).map_err(Into::into)).with_context(|| {
+                    format!("instance `{}`: cannot prepare script {}", inst.name, header.display())
+                })?;
+                let hash = pack.add(prepared.encode()?);
+                pack.modules.insert(type_name.clone(), hash);
+                sources.push(header);
+                sources.push(entry.with_extension("js"));
+                sources.push(entry.with_extension("ts"));
+                for name in prepared.files.keys() {
+                    sources.push(entry.parent().unwrap_or(Path::new(".")).join(name));
+                }
+            }
+            _ => {}
         }
-        let module = dir.join(module);
-        let bytes = std::fs::read(&module).with_context(|| {
-            format!("instance `{}`: cannot read {} (did you compile {type_name}.ts?)", inst.name, module.display())
-        })?;
-        let hash = pack.add(bytes);
-        pack.modules.insert(type_name.clone(), hash);
-        sources.push(module.with_extension("oth"));
-        sources.push(module.with_extension("ts"));
     }
 
     if !options.no_sources {
